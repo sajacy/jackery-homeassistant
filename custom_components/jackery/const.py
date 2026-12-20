@@ -39,10 +39,17 @@ WORKING_MODE_MAP: dict[int, str] = {
     1: "self_powered",
     2: "auto_charge",
 }
+WORKING_MODE_REVERSE_MAP: dict[str, int] = {
+    name: code for code, name in WORKING_MODE_MAP.items()
+}
 POWER_SOURCE_MAP: dict[int, str] = {
     0: "grid",
     1: "battery",
 }
+
+# STS MQTT defaults (override via GET /v1/app/config/global per region)
+DEFAULT_MQTT_HOST = "us-emqx.jackeryapp.com"
+DEFAULT_MQTT_PORT = 8883
 
 
 def is_sts_device(device_info: dict) -> bool:

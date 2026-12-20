@@ -23,6 +23,15 @@ from .const import (
     STS_SLOW_STATS_INTERVAL_SEC,
     is_sts_device,
 )
+from .mqtt_client import JackeryMQTTClient, decode_jwt_user_id
+
+PLATFORMS: list[Platform] = [
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.SWITCH,
+    Platform.NUMBER,
+    Platform.SELECT,
+]
 
 
 def flatten_sts_properties(
@@ -106,6 +115,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return False
 
     coordinators = {}
+    mqtt_clients: dict[str, JackeryMQTTClient] = {}
     for device in devices:
         device_id = device["devId"]
         device_sn = device.get("devSn")
@@ -226,9 +236,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_config_entry_first_refresh()
         coordinators[device_id] = coordinator
 
+        if sts_device and device_sn and api._token:
+            user_id = decode_jwt_user_id(api._token) or (
+                str(device["userId"]) if device.get("userId") else None
+            )
+            if user_id:
+                mqtt_client = JackeryMQTTClient(
+                    user_id=user_id,
+                    token=api._token,
+                    device_sn=device_sn,
+                )
+                try:
+                    await hass.async_add_executor_job(mqtt_client.connect)
+                    mqtt_clients[device_id] = mqtt_client
+                except Exception as mqtt_err:
+                    _LOGGER.warning(
+                        "Failed to start Jackery MQTT client for %s: %s",
+                        device_id,
+                        mqtt_err,
+                    )
+
     hass.data[DOMAIN][entry.entry_id] = {
         "coordinators": coordinators,
         "devices": devices,
+        "mqtt_clients": mqtt_clients,
     }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -239,6 +270,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        hass.data[DOMAIN].pop(entry.entry_id)
+        entry_data = hass.data[DOMAIN].pop(entry.entry_id, {})
+        for mqtt_client in entry_data.get("mqtt_clients", {}).values():
+            await hass.async_add_executor_job(mqtt_client.disconnect)
 
     return unload_ok

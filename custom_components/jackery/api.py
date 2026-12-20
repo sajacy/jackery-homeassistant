@@ -195,3 +195,35 @@ class JackeryAPI:
     def get_device_detail(self, device_id: str) -> dict:
         """Get detailed information for a specified device."""
         return self._get_request("/v1/device/property", params={"deviceId": device_id})
+
+    def get_device_stat_today(self, device_sn: str) -> dict:
+        """Get today's energy totals (Wh) for a device."""
+        return self._get_request(
+            "/v1/device/stat/today", params={"deviceSn": device_sn}
+        )
+
+    def get_device_stat_carbon(self, device_sn: str) -> dict:
+        """Get carbon reduction statistics for a device."""
+        return self._get_request(
+            "/v1/device/stat/carbon", params={"deviceSn": device_sn}
+        )
+
+    def get_device_stat(
+        self,
+        device_sn: str,
+        key: str,
+        begin_date: str,
+        end_date: str,
+        date_type: str = "day",
+    ) -> dict:
+        """Get energy time-series statistics for a device or STS circuit."""
+        return self._get_request(
+            "/v1/device/stat",
+            params={
+                "beginDate": begin_date,
+                "dateType": date_type,
+                "deviceSn": device_sn,
+                "endDate": end_date,
+                "key": key,
+            },
+        )

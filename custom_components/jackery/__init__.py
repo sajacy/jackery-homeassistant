@@ -16,7 +16,37 @@ from homeassistant.helpers.update_coordinator import (
 from homeassistant.util import dt as dt_util
 
 from .api import JackeryAPI, JackeryAuthenticationError
-from .const import DOMAIN, POLLING_INTERVAL_SEC
+from .const import DOMAIN, POLLING_INTERVAL_SEC, is_sts_device
+
+
+def flatten_sts_properties(
+    properties: dict,
+    today_stats: dict | None = None,
+    carbon_stats: dict | None = None,
+) -> dict:
+    """Enrich STS properties with flattened ac1/ac2, fault flag, and daily/carbon stats."""
+    for unit_key in ("ac1", "ac2"):
+        unit = properties.get(unit_key)
+        if isinstance(unit, dict):
+            for field, val in unit.items():
+                if field != "bp":
+                    properties[f"{unit_key}_{field}"] = val
+
+    faults = properties.get("fz")
+    if isinstance(faults, dict):
+        properties["fz_fault"] = 1 if any(faults.values()) else 0
+
+    if isinstance(today_stats, dict):
+        for field in ("ds", "dh", "dg", "de"):
+            if field in today_stats:
+                properties[f"today_{field}"] = today_stats[field]
+
+    if isinstance(carbon_stats, dict):
+        for field in ("scs", "co2", "tree", "coal"):
+            if field in carbon_stats:
+                properties[f"carbon_{field}"] = carbon_stats[field]
+
+    return properties
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 _LOGGER = logging.getLogger(__name__)
@@ -55,9 +85,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinators = {}
     for device in devices:
         device_id = device["devId"]
+        device_sn = device.get("devSn")
         device_name = device.get("devName", f"Jackery Device {device_id}")
+        sts_device = is_sts_device(device)
 
-        async def _async_update_data(api_client=api, dev_id=device_id):
+        async def _async_update_data(
+            api_client=api,
+            dev_id=device_id,
+            dev_sn=device_sn,
+            is_sts=sts_device,
+        ):
             """Fetch data from API endpoint."""
             try:
                 async with async_timeout.timeout(10):
@@ -65,6 +102,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         api_client.get_device_detail, dev_id
                     )
                     properties = data.get("data", {}).get("properties", {})
+                    if is_sts:
+                        today_stats = None
+                        carbon_stats = None
+                        if dev_sn:
+                            try:
+                                today_resp = await hass.async_add_executor_job(
+                                    api_client.get_device_stat_today, dev_sn
+                                )
+                                today_stats = today_resp.get("data")
+                            except Exception as stat_err:
+                                _LOGGER.warning(
+                                    "Failed to fetch STS today stats for %s: %s",
+                                    dev_id,
+                                    stat_err,
+                                )
+                            try:
+                                carbon_resp = await hass.async_add_executor_job(
+                                    api_client.get_device_stat_carbon, dev_sn
+                                )
+                                carbon_stats = carbon_resp.get("data")
+                            except Exception as stat_err:
+                                _LOGGER.warning(
+                                    "Failed to fetch STS carbon stats for %s: %s",
+                                    dev_id,
+                                    stat_err,
+                                )
+                        flatten_sts_properties(
+                            properties,
+                            today_stats=today_stats,
+                            carbon_stats=carbon_stats,
+                        )
                     properties["last_updated"] = dt_util.now()
                     return properties
             except JackeryAuthenticationError as err:

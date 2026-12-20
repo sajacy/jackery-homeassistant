@@ -15,7 +15,12 @@ from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
 )
 
-from .const import DOMAIN, BINARY_SENSOR_DESCRIPTIONS
+from .const import (
+    BINARY_SENSOR_DESCRIPTIONS,
+    DOMAIN,
+    STS_BINARY_SENSOR_DESCRIPTIONS,
+    is_sts_device,
+)
 
 
 async def async_setup_entry(
@@ -33,8 +38,10 @@ async def async_setup_entry(
         device_id = device["devId"]
         if device_id in coordinators:
             coordinator = coordinators[device_id]
-            # Create entities for all binary sensor descriptions
-            for description in BINARY_SENSOR_DESCRIPTIONS:
+            descriptions = list(BINARY_SENSOR_DESCRIPTIONS)
+            if is_sts_device(device):
+                descriptions.extend(STS_BINARY_SENSOR_DESCRIPTIONS)
+            for description in descriptions:
                 entities.append(JackeryBinarySensor(coordinator, description, device))
 
     async_add_entities(entities)
@@ -65,7 +72,7 @@ class JackeryBinarySensor(CoordinatorEntity, BinarySensorEntity):
             "identifiers": {(DOMAIN, self._device_id)},
             "name": device_info.get("devName", f"Jackery Device {self._device_id}"),
             "manufacturer": "Jackery",
-            "model": device_info.get("productType"),
+            "model": device_info.get("productType") or device_info.get("devModel"),
         }
 
     @property

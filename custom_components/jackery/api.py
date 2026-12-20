@@ -227,3 +227,22 @@ class JackeryAPI:
                 "key": key,
             },
         )
+
+    def get_device_stat_cutoff(
+        self, device_sn: str, begin_date: str, end_date: str
+    ) -> dict:
+        """Get grid outage/cutoff count and duration for a date range."""
+        return self._get_request(
+            "/v1/device/stat/cutoff",
+            params={
+                "beginDate": begin_date,
+                "deviceSn": device_sn,
+                "endDate": end_date,
+            },
+        )
+
+    def get_battery_pack_list(self, device_sn: str) -> dict:
+        """Get expansion battery pack(s) attached to a device."""
+        return self._get_request(
+            "/v1/device/battery/pack/list", params={"deviceSn": device_sn}
+        )

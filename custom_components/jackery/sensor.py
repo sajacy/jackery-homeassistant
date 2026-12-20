@@ -17,6 +17,7 @@ from homeassistant.helpers.update_coordinator import (
 from .const import (
     DOMAIN,
     SENSOR_DESCRIPTIONS,
+    STS_PHASE2_SENSOR_DESCRIPTIONS,
     STS_SENSOR_DESCRIPTIONS,
     JackerySensorEntityDescription,
     is_sts_device,
@@ -41,6 +42,7 @@ async def async_setup_entry(
             descriptions = list(SENSOR_DESCRIPTIONS)
             if is_sts_device(device):
                 descriptions.extend(STS_SENSOR_DESCRIPTIONS)
+                descriptions.extend(STS_PHASE2_SENSOR_DESCRIPTIONS)
             for description in descriptions:
                 entities.append(JackerySensor(coordinator, description, device))
 

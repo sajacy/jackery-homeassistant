@@ -27,6 +27,7 @@ DOMAIN = "jackery"
 
 # Polling interval
 POLLING_INTERVAL_SEC = 60
+STS_SLOW_STATS_INTERVAL_SEC = 900  # 15 min for cutoff & per-circuit daily totals
 
 # Smart Transfer Switch (STS) identifiers
 STS_MODEL_NAME = "HTO785A"
@@ -357,5 +358,45 @@ STS_BINARY_SENSOR_DESCRIPTIONS: tuple[BinarySensorEntityDescription, ...] = (
         key="fz_fault",
         name="Fault",
         device_class=BinarySensorDeviceClass.PROBLEM,
+    ),
+)
+
+STS_PHASE2_SENSOR_DESCRIPTIONS: tuple[JackerySensorEntityDescription, ...] = (
+    JackerySensorEntityDescription(
+        key="cutoff_cnt",
+        name="Grid Outages Today",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        icon="mdi:transmission-tower-off",
+    ),
+    JackerySensorEntityDescription(
+        key="cutoff_total_s",
+        name="Grid Outage Duration Today",
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        icon="mdi:timer-outline",
+    ),
+    JackerySensorEntityDescription(
+        key="ac1_bp_count",
+        name="AC1 Expansion Packs",
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:battery-plus",
+    ),
+    JackerySensorEntityDescription(
+        key="ac2_bp_count",
+        name="AC2 Expansion Packs",
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:battery-plus",
+    ),
+    *(
+        JackerySensorEntityDescription(
+            key=f"ls{idx}_today_kwh",
+            name=f"Circuit {idx} Energy Today",
+            native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+            device_class=SensorDeviceClass.ENERGY,
+            state_class=SensorStateClass.TOTAL_INCREASING,
+            icon="mdi:lightning-bolt",
+        )
+        for idx in range(1, 13)
     ),
 )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import timedelta
 
 import async_timeout
@@ -16,18 +17,28 @@ from homeassistant.helpers.update_coordinator import (
 from homeassistant.util import dt as dt_util
 
 from .api import JackeryAPI, JackeryAuthenticationError
-from .const import DOMAIN, POLLING_INTERVAL_SEC, is_sts_device
+from .const import (
+    DOMAIN,
+    POLLING_INTERVAL_SEC,
+    STS_SLOW_STATS_INTERVAL_SEC,
+    is_sts_device,
+)
 
 
 def flatten_sts_properties(
     properties: dict,
     today_stats: dict | None = None,
     carbon_stats: dict | None = None,
+    cutoff_stats: dict | None = None,
+    circuit_totals_kwh: dict[int, float] | None = None,
 ) -> dict:
-    """Enrich STS properties with flattened ac1/ac2, fault flag, and daily/carbon stats."""
+    """Enrich STS properties with flattened ac1/ac2, fault flag, and REST stats."""
     for unit_key in ("ac1", "ac2"):
         unit = properties.get(unit_key)
         if isinstance(unit, dict):
+            bp_list = unit.get("bp")
+            if isinstance(bp_list, list):
+                properties[f"{unit_key}_bp_count"] = len(bp_list)
             for field, val in unit.items():
                 if field != "bp":
                     properties[f"{unit_key}_{field}"] = val
@@ -45,6 +56,18 @@ def flatten_sts_properties(
         for field in ("scs", "co2", "tree", "coal"):
             if field in carbon_stats:
                 properties[f"carbon_{field}"] = carbon_stats[field]
+
+    if isinstance(cutoff_stats, dict):
+        if "cnt" in cutoff_stats:
+            properties["cutoff_cnt"] = cutoff_stats["cnt"]
+        if "totalInterval" in cutoff_stats and cutoff_stats["totalInterval"] is not None:
+            properties["cutoff_total_s"] = round(cutoff_stats["totalInterval"] / 1000.0, 1)
+        elif cutoff_stats.get("cnt") == 0:
+            properties["cutoff_total_s"] = 0.0
+
+    if isinstance(circuit_totals_kwh, dict):
+        for idx, total in circuit_totals_kwh.items():
+            properties[f"ls{idx}_today_kwh"] = total
 
     return properties
 
@@ -88,12 +111,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         device_sn = device.get("devSn")
         device_name = device.get("devName", f"Jackery Device {device_id}")
         sts_device = is_sts_device(device)
+        slow_cache: dict = {
+            "last_fetch": 0.0,
+            "cutoff_stats": None,
+            "circuit_totals_kwh": {},
+        }
 
         async def _async_update_data(
             api_client=api,
             dev_id=device_id,
             dev_sn=device_sn,
             is_sts=sts_device,
+            cache=slow_cache,
         ):
             """Fetch data from API endpoint."""
             try:
@@ -128,10 +157,57 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                                     dev_id,
                                     stat_err,
                                 )
+                            now_mono = time.monotonic()
+                            if (
+                                now_mono - cache["last_fetch"]
+                                >= STS_SLOW_STATS_INTERVAL_SEC
+                                or cache["last_fetch"] == 0.0
+                            ):
+                                today_str = dt_util.now().strftime("%Y-%m-%d")
+                                try:
+                                    cutoff_resp = await hass.async_add_executor_job(
+                                        api_client.get_device_stat_cutoff,
+                                        dev_sn,
+                                        today_str,
+                                        today_str,
+                                    )
+                                    cache["cutoff_stats"] = cutoff_resp.get("data")
+                                except Exception as stat_err:
+                                    _LOGGER.warning(
+                                        "Failed to fetch STS cutoff stats for %s: %s",
+                                        dev_id,
+                                        stat_err,
+                                    )
+                                totals: dict[int, float] = {}
+                                for idx in range(1, 13):
+                                    try:
+                                        c_resp = await hass.async_add_executor_job(
+                                            api_client.get_device_stat,
+                                            dev_sn,
+                                            f"ls{idx}",
+                                            today_str,
+                                            today_str,
+                                            "day",
+                                        )
+                                        c_total = (c_resp.get("data") or {}).get("total")
+                                        if c_total is not None:
+                                            totals[idx] = float(c_total)
+                                    except Exception as stat_err:
+                                        _LOGGER.debug(
+                                            "Failed to fetch ls%d stats for %s: %s",
+                                            idx,
+                                            dev_id,
+                                            stat_err,
+                                        )
+                                if totals:
+                                    cache["circuit_totals_kwh"] = totals
+                                cache["last_fetch"] = now_mono
                         flatten_sts_properties(
                             properties,
                             today_stats=today_stats,
                             carbon_stats=carbon_stats,
+                            cutoff_stats=cache["cutoff_stats"],
+                            circuit_totals_kwh=cache["circuit_totals_kwh"],
                         )
                     properties["last_updated"] = dt_util.now()
                     return properties

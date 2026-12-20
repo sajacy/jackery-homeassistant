@@ -51,7 +51,7 @@ def _install_ha_stubs() -> None:
         UnitOfMass=types.SimpleNamespace(KILOGRAMS="kg"),
         UnitOfPower=types.SimpleNamespace(WATT="W"),
         UnitOfTemperature=types.SimpleNamespace(CELSIUS="°C"),
-        UnitOfTime=types.SimpleNamespace(HOURS="h"),
+        UnitOfTime=types.SimpleNamespace(HOURS="h", SECONDS="s"),
     )
     _mod("homeassistant.components")
     _mod(
